@@ -1,0 +1,27 @@
+# 원본 보관본·측정 결과·지은 사이트는 남의 사이트에서 온 것이라 싣지 않는다
+_study/archive/
+_study/probe/
+_study/cursor/
+_study/teardown/
+_study/rew-build/
+_study/upgrade-claims*/
+_study/*.log
+_study/*.out
+_study/*.jsonl
+_study/*.state.json
+_study/*.zip
+_study/.library-api-deploy.lock/
+teardowns/*
+!teardowns/README.md
+library/*/
+!library/_fx/
+library/_fx/*/
+!library/_fx/fx-core.js
+!library/skill/
+library/catalog/
+_shared/vendor/
+.venv/
+.rew.env
+node_modules/
+__pycache__/
+.DS_Store

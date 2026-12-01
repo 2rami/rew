@@ -1,0 +1,24 @@
+{
+  "name": "rew",
+  "version": "0.1.0",
+  "description": "Reverse-engineer any website: rebuild its layout and motion as plain code and gate the rebuild against the original at three screen widths.",
+  "author": { "name": "2rami" },
+  "homepage": "https://github.com/2rami/rew",
+  "repository": "https://github.com/2rami/rew",
+  "license": "MIT",
+  "keywords": ["web", "reverse-engineering", "motion", "gsap", "scroll-animation", "playwright"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "rew",
+    "shortDescription": "Rebuild a website's layout and motion, and prove it moves the same",
+    "longDescription": "Tears down and archives a site, rebuilds it page by page as plain code with placeholders for the original's text and photos, and gates the rebuild against the original: motion curves, durations and delays at 390, 834 and 1440 px, cursor-only reactions, and a single theme file. Needs the rew command (curl -fsSL https://raw.githubusercontent.com/2rami/rew/main/install.sh | sh).",
+    "developerName": "2rami",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://github.com/2rami/rew",
+    "defaultPrompt": [
+      "Use rew to rebuild https://example.com",
+      "How is the scroll animation on https://example.com built? Measure it with rew"
+    ]
+  }
+}

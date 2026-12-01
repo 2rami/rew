@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사이트 라이브러리</title>
+<style>
+  :root { --bg: #f6f5f2; --card: #fff; --ink: #1d1d1b; --sub: #6b6a66; --line: #e3e1dc; --accent: #2f5bd3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: rgba(246,245,242,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 16px 24px 12px; }
+  h1 { margin: 0 0 10px; font-size: 18px; font-weight: 700; }
+  h1 small { color: var(--sub); font-weight: 400; margin-left: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  input[type=search] { flex: 1 1 260px; max-width: 420px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 13px; color: var(--ink); }
+  .chip[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chip span { color: var(--sub); margin-left: 4px; }
+  .chip[aria-pressed=true] span { color: #c9c8c4; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; padding: 20px 24px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .card a.shot { display: block; aspect-ratio: 16 / 10; background: #ecebe7; }
+  .card img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .title { font-weight: 650; }
+  .slug { color: var(--sub); font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
+  .good { color: var(--sub); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: #f0efeb; color: #44433f; }
+  .tag.mood { background: #eaf0ff; color: #23448f; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; border: 1px solid rgba(0,0,0,.12); }
+  .links { margin-top: auto; padding-top: 8px; display: flex; gap: 12px; font-size: 13px; }
+  .links a { color: var(--accent); text-decoration: none; }
+  .links a:hover { text-decoration: underline; }
+  details { font-size: 12px; color: var(--sub); }
+  details summary { cursor: pointer; }
+  details li { margin: 3px 0; }
+  .empty { padding: 60px 24px; color: var(--sub); }
+  @media (max-width: 600px) { header { padding: 12px 14px 10px; } main { padding: 14px; gap: 12px; grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>사이트 라이브러리<small id="count"></small></h1>
+  <div class="row">
+    <input type="search" id="q" placeholder="찾기 — 카페, 채용, 갤러리, slug …">
+    <select id="tempo"><option value="">박자 전부</option><option>빠름</option><option>보통</option><option>느림</option></select>
+    <select id="curve"><option value="">곡선 전부</option><option>날카로움</option><option>보통</option><option>부드러움</option><option>튐</option></select>
+    <select id="scroll"><option value="">스크롤 전부</option><option>바로</option><option>미끄러짐</option><option>묵직</option></select>
+    <select id="mode"><option value="">밝기 전부</option><option value="light">밝음</option><option value="dark">어두움</option></select>
+  </div>
+  <div class="row" id="kinds"></div>
+</header>
+<main id="grid"></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const kindOf = (s) => (s.kind || "기타").split(":")[0].trim();
+const moodOf = (m) => (m ? [m.tempo, m.curve, m.scroll].filter(Boolean).join("·") : "");
+const params = new URLSearchParams(location.search);
+const state = { q: params.get("q") || "", k: params.get("k") || "", tempo: params.get("tempo") || "", curve: params.get("curve") || "", scroll: params.get("scroll") || "", mode: params.get("mode") || "" };
+let sites = [];
+
+function card(s) {
+  const m = s.mood, t = s.theme || {};
+  const pages = (s.pages || []).map((p) => `<li><b>${esc(p.type)}</b> ${esc(p.use || "")}</li>`).join("");
+  return `<article class="card">
+    <a class="shot" href="${esc(s.url)}" target="_blank" rel="noopener"><img loading="lazy" src="/files/library/catalog/orig/${esc(s.slug)}.jpg" alt=""></a>
+    <div class="body">
+      <div class="title">${esc(s.title)}</div>
+      <div class="slug">${esc(s.slug)}</div>
+      <div class="good">${esc(s.good_for)}</div>
+      <div class="tags">
+        <span class="tag">${esc(kindOf(s))}</span>
+        ${m ? `<span class="tag mood" title="길이 ${esc(m.dur)}s · 곡선 ${esc(m.ease || "-")}${m.smooth ? " · 스크롤 " + esc(m.smooth) : ""}">${esc(moodOf(m))}</span>` : ""}
+        <span class="tag"><i class="sw" style="background:${esc(t.accent || "#ccc")}"></i>${t.mode === "dark" ? "어두움" : "밝음"}${t.font ? " · " + esc(t.font) : ""}</span>
+        <span class="tag">페이지 ${(s.pages || []).length}장</span>
+        ${s.borrowed ? `<span class="tag" title="3d/ 의 모델·텍스처·셰이더·소리가 원본 것 — 내놓을 페이지에선 바꿔 끼운다">원본 3D 자산</span>` : ""}
+      </div>
+      ${pages ? `<details><summary>페이지 보기</summary><ul>${pages}</ul></details>` : ""}
+      <div class="links"><a href="${esc(s.url)}" target="_blank" rel="noopener">원본 열기</a><a href="/sites?q=${encodeURIComponent(s.slug)}" target="_blank">API 줄</a></div>
+    </div>
+  </article>`;
+}
+
+function render() {
+  const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const pass = (s, skipKind) => (skipKind || !state.k || kindOf(s) === state.k)
+    && (!state.tempo || s.mood?.tempo === state.tempo) && (!state.curve || s.mood?.curve === state.curve) && (!state.scroll || s.mood?.scroll === state.scroll)
+    && (!state.mode || (s.theme?.mode || "light") === state.mode)
+    && words.every((w) => `${s.slug} ${s.title} ${s.good_for} ${s.kind} ${s.url} ${(s.pages || []).map((p) => p.use).join(" ")}`.toLowerCase().includes(w));
+  const list = sites.filter((s) => pass(s));
+  const counts = {};
+  for (const s of sites.filter((s) => pass(s, true))) counts[kindOf(s)] = (counts[kindOf(s)] || 0) + 1;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  $("#kinds").innerHTML = [`<button class="chip" data-k="" aria-pressed="${!state.k}">전부<span>${total}</span></button>`,
+    ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<button class="chip" data-k="${esc(k)}" aria-pressed="${state.k === k}">${esc(k)}<span>${n}</span></button>`)].join("");
+  $("#count").textContent = `${list.length} / ${sites.length}곳`;
+  $("#grid").innerHTML = list.length ? list.map(card).join("") : `<div class="empty">맞는 사이트가 없다 — 거르기를 줄여 본다</div>`;
+  const p = new URLSearchParams(Object.entries(state).filter(([, v]) => v));
+  history.replaceState(null, "", p.toString() ? `?${p}` : location.pathname);
+}
+
+for (const id of ["q", "tempo", "curve", "scroll", "mode"]) {
+  const el = $("#" + id);
+  el.value = state[id];
+  el.addEventListener("input", () => { state[id] = el.value.trim(); render(); });
+}
+$("#kinds").addEventListener("click", (e) => { const b = e.target.closest("[data-k]"); if (b) { state.k = b.dataset.k; render(); } });
+fetch("/catalog/sites.json").then((r) => r.json()).then((d) => { sites = d.sort((a, b) => kindOf(a).localeCompare(kindOf(b), "ko") || a.slug.localeCompare(b.slug)); render(); });
+</script>
+</body>
+</html>

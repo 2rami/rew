@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3b3f4a"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #3b3f4a; stroke-width: 2; }
+      .hot { fill: #eef3ff; stroke: #3d4fd6; stroke-width: 2.5; }
+      .t { font-size: 20px; font-weight: 700; fill: #1b1e25; text-anchor: middle; }
+      .s { font-size: 14px; fill: #5b6170; text-anchor: middle; }
+      .l { font-size: 14px; fill: #3d4fd6; text-anchor: middle; font-weight: 600; }
+      .ln { stroke: #3b3f4a; stroke-width: 2; fill: none; marker-end: url(#a); }
+      .fb { stroke: #3d4fd6; stroke-width: 2; fill: none; stroke-dasharray: 6 5; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="1200" height="520" fill="#f7f8fa"/>
+
+  <rect class="box" x="40" y="70" width="170" height="96" rx="14"/>
+  <text class="t" x="125" y="110">URL</text>
+  <text class="s" x="125" y="136">or a design gallery</text>
+
+  <rect class="box" x="260" y="70" width="190" height="96" rx="14"/>
+  <text class="t" x="355" y="110">Teardown</text>
+  <text class="s" x="355" y="136">type, color, motion</text>
+
+  <rect class="box" x="500" y="70" width="190" height="96" rx="14"/>
+  <text class="t" x="595" y="110">Archive</text>
+  <text class="s" x="595" y="136">replayable offline</text>
+
+  <rect class="hot" x="740" y="70" width="190" height="96" rx="14"/>
+  <text class="t" x="835" y="110">Agent rebuild</text>
+  <text class="s" x="835" y="136">page by page</text>
+
+  <rect class="hot" x="740" y="300" width="190" height="110" rx="14"/>
+  <text class="t" x="835" y="340">Gate</text>
+  <text class="s" x="835" y="366">390 · 834 · 1440 px</text>
+  <text class="s" x="835" y="388">motion as numbers</text>
+
+  <rect class="box" x="990" y="300" width="170" height="110" rx="14"/>
+  <text class="t" x="1075" y="340">Library</text>
+  <text class="s" x="1075" y="366">site + motion parts</text>
+  <text class="s" x="1075" y="388">one theme.css</text>
+
+  <path class="ln" d="M210 118 H256"/>
+  <path class="ln" d="M450 118 H496"/>
+  <path class="ln" d="M690 118 H736"/>
+  <path class="ln" d="M835 166 V296"/>
+  <path class="ln" d="M930 355 H986"/>
+  <path class="fb" d="M740 345 C 680 345, 680 150, 736 140"/>
+  <text class="l" x="600" y="250">lines to fix</text>
+
+  <rect class="box" x="40" y="300" width="560" height="110" rx="14"/>
+  <text class="t" x="320" y="340">Conductor</text>
+  <text class="s" x="320" y="366">keeps N agents busy, waits out usage limits,</text>
+  <text class="s" x="320" y="388">hands orphaned sites to the next agent</text>
+  <path class="ln" d="M600 330 H736"/>
+
+  <text x="600" y="475" font-size="16" fill="#5b6170" text-anchor="middle">The original is measured: structure, proportions and timing values go in; its text and photos become placeholders.</text>
+</svg>

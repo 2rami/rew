@@ -1,0 +1,39 @@
+/* 장면(scenes/)은 겉모습을 --kf-* 로만 쓴다. 여기 값은 테마가 없을 때의 회색 기본값이고,
+   `drawer theme <세계> --out kf-theme.css` 로 구운 파일을 이 파일 뒤에 불러오면 그 테마로 바뀐다. */
+:root {
+  --kf-bg: var(--wf-bg);
+  --kf-surface: var(--wf-surface);
+  --kf-raised: #ebebe7;
+  --kf-line: var(--wf-line);
+  --kf-ink: var(--wf-ink);
+  --kf-ink-soft: #3a3a3a;
+  --kf-dim: var(--wf-sub);
+  --kf-accent: var(--wf-accent);
+  --kf-accent-soft: #dbe5ff;
+  --kf-accent-text: #1f4fd6;
+  --kf-on-accent: #ffffff;
+  --kf-font-sans: var(--wf-font);
+  --kf-font-display: var(--wf-font);
+  --kf-font-mono: var(--wf-mono);
+  --kf-weight-display: 700;
+  --kf-weight-body: 400;
+  --kf-radius-sm: 4px;
+  --kf-radius-md: 10px;
+  --kf-radius-lg: 20px;
+  --kf-radius-pill: 999px;
+  --kf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --kf-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --kf-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --kf-ease-ui: cubic-bezier(0.4, 0, 0.2, 1);
+  --kf-dur-fast: 0.3s;
+  --kf-dur-base: 0.6s;
+  --kf-dur-slow: 1s;
+  --kf-stagger: 0.08s;
+  --kf-scroll-lerp: 0.1;
+  /* 움직임 부품은 그림자를 이 변수로만 쓴다 — 옷이 안 정하면(시연·그림자 없는 사이트) 들림이 안 보이니 옅은 회색 그림자를 둔다 */
+  --kf-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.06);
+  --kf-shadow-lift: 0 12px 32px rgb(0 0 0 / 0.14);
+  /* 바탕과 반대로 칠한 무대(어두운 띠·필름 막) — 옷이 어두우면 밝은 판이 되어 대비가 유지된다 */
+  --kf-contrast-bg: var(--kf-ink);
+  --kf-contrast-ink: var(--kf-bg);
+}

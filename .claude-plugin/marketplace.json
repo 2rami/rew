@@ -1,0 +1,12 @@
+{
+  "name": "rew",
+  "owner": { "name": "2rami" },
+  "metadata": { "description": "Reverse-engineer any website, section by section." },
+  "plugins": [
+    {
+      "name": "rew",
+      "source": "./",
+      "description": "Rebuild a site's layout and motion as plain code and prove it moves like the original."
+    }
+  ]
+}

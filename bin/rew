@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""rew — reverse-engineer a website and rebuild it as plain code, gated against the original.
+
+  rew setup                         check Node, Playwright, Pillow, ffmpeg; fetch GSAP; link the agent skill and this command
+  rew add <url> [--note "..."]      tear down and archive a site (home + up to 16 sub-pages), queue it
+  rew show <slug>                   card summary and the image paths to look at
+  rew pull <slug> [--dir /tmp]      unpack the archived original (HTML, CSS, JS, fonts) to read
+  rew replay <slug> [--mobile]      open the archived original offline
+  rew brief <slug>...               print the build brief an agent follows
+  rew check <slug> [--measure]      run the gates (motion at 390/834/1440, cursor sweep, theme lint, motion parts)
+  rew build <slug> [--agent claude|codex] [--model M] [--rounds 3]
+                                    a headless agent rebuilds the site, then fixes gate lines until it passes
+  rew run [--agents 2] [--agent claude|codex]
+                                    build every queued site, N at a time
+  rew grow [--batch 11] [--sources wdc,aww,cssda,landbook,recent]
+                                    collect candidates from design galleries
+  rew list                          what is built and what is queued
+  rew where                         the workspace folder
+"""
+import hashlib, importlib.util, json, os, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(os.path.realpath(__file__)).parent.parent
+STUDY, LIB, CARDS = ROOT / "_study", ROOT / "library", ROOT / "teardowns" / "cards"
+GSAP_VERSION = "3.15.0"
+
+
+def env():
+    e = dict(os.environ)
+    # teardown 의 접촉 인화는 python3 -I 로 Pillow 를 부른다 — 시스템 파이썬에 없으면 setup 이 만든 venv 를 앞에 둔다
+    venv = ROOT / ".venv" / "bin"
+    if venv.exists():
+        e["PATH"] = f"{venv}:{e.get('PATH', '')}"
+    conf = ROOT / ".rew.env"
+    if conf.exists():
+        for line in conf.read_text().splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() and not line.startswith("#"):
+                e.setdefault(k.strip(), v.strip())
+    return e
+
+
+def sh(*cmd, check=False, **kw):
+    r = subprocess.run([str(c) for c in cmd], cwd=ROOT, env=env(), **kw)
+    if check and r.returncode:
+        sys.exit(r.returncode)
+    return r
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+
+
+def words(args):
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a.startswith("--"):
+            skip = a not in ("--measure", "--mobile", "--fresh")
+        else:
+            out.append(a)
+    return out
+
+
+def read(p, default=None):
+    try:
+        return json.loads(Path(p).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def conductor():
+    """_study/library-run.py 의 게이트·차례 함수를 그대로 쓴다 — 지휘와 rew 가 같은 선으로 닫게"""
+    sys.path.insert(0, str(STUDY))
+    spec = importlib.util.spec_from_file_location("lr", STUDY / "library-run.py")
+    m = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, [sys.argv[0]]
+    os.environ.update({k: v for k, v in env().items() if k not in os.environ or k == "PATH"})
+    spec.loader.exec_module(m)
+    sys.argv = argv
+    return m
+
+
+# ---------------------------------------------------------------- setup
+
+def setup(args):
+    ok = True
+    node = shutil.which("node")
+    major = int(subprocess.run(["node", "-p", "process.versions.node.split('.')[0]"], capture_output=True, text=True).stdout or 0) if node else 0
+    print(f"node      {'ok ' + str(major) if major >= 20 else 'need Node 20 or newer'}")
+    ok &= major >= 20
+    print(f"python3   ok {sys.version.split()[0]}")
+    npm_root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip() if shutil.which("npm") else ""
+    if npm_root and not (Path(npm_root) / "playwright").exists():
+        print("playwright installing globally (npm i -g playwright)")
+        subprocess.run(["npm", "i", "-g", "playwright"])
+    has_pw = bool(npm_root) and (Path(npm_root) / "playwright").exists()
+    print(f"playwright {'ok' if has_pw else 'missing — npm i -g playwright'}")
+    ok &= has_pw
+    if has_pw and not (ROOT / ".rew.env").exists():
+        probe = f"require({json.dumps(str(Path(npm_root) / 'playwright'))}).chromium.launch().then(b=>b.close()).then(()=>process.exit(0),()=>process.exit(1))"
+        if subprocess.run(["node", "-e", probe], capture_output=True).returncode:
+            if Path("/Applications/Google Chrome.app").exists():
+                (ROOT / ".rew.env").write_text("PW_CHANNEL=chrome\n")
+                print("browser   using installed Google Chrome (PW_CHANNEL=chrome in .rew.env)")
+            else:
+                print("browser   installing Playwright Chromium")
+                subprocess.run(["npx", "-y", "playwright", "install", "chromium"])
+        else:
+            print("browser   ok (Playwright Chromium)")
+    if subprocess.run(["python3", "-I", "-c", "import PIL"], env=env(), capture_output=True).returncode:
+        print("pillow    creating .venv with Pillow for contact sheets")
+        subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")], check=True)
+        subprocess.run([str(ROOT / ".venv/bin/pip"), "install", "-q", "--disable-pip-version-check", "pillow"], check=True)
+    print("pillow    ok")
+    print(f"ffmpeg    {'ok' if shutil.which('ffmpeg') else 'missing — only compare.cjs videos need it'}")
+    gsap = ROOT / "_shared/vendor/gsap"
+    if not (gsap / "gsap.min.js").exists() and shutil.which("npm"):
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run(["npm", "pack", f"gsap@{GSAP_VERSION}", "--pack-destination", t], capture_output=True, check=True)
+            with tarfile.open(next(Path(t).glob("gsap-*.tgz"))) as tar:
+                gsap.mkdir(parents=True, exist_ok=True)
+                for m in tar.getmembers():
+                    if m.isfile() and m.name.startswith("package/dist/") and m.name.endswith(".min.js") and "/" not in m.name[len("package/dist/"):]:
+                        (gsap / Path(m.name).name).write_bytes(tar.extractfile(m).read())
+    print(f"gsap      {'ok ' + GSAP_VERSION if (gsap / 'gsap.min.js').exists() else 'missing'}")
+    for home in (Path.home() / ".claude", Path.home() / ".codex"):
+        if home.exists():
+            link = home / "skills" / "rew"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink() or not link.exists():
+                if link.is_symlink():
+                    link.unlink()
+                link.symlink_to(ROOT / "skills" / "rew")
+            print(f"skill     {link}")
+    bin_dir = Path.home() / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    me = bin_dir / "rew"
+    if me.is_symlink() or not me.exists():
+        if me.is_symlink():
+            me.unlink()
+        me.symlink_to(ROOT / "bin" / "rew")
+    on_path = str(bin_dir) in os.environ.get("PATH", "").split(":")
+    print(f"command   {me}{'' if on_path else '  (add ~/.local/bin to PATH)'}")
+    for d in ("teardowns/cards", "_study/archive", "library"):
+        (ROOT / d).mkdir(parents=True, exist_ok=True)
+    if not (ROOT / "teardowns/queue.json").exists():
+        (ROOT / "teardowns/queue.json").write_text("[]\n")
+    print("\nready." if ok else "\nfix the lines above, then run rew setup again.")
+    print('Next: rew add https://example.com   or tell your agent: "rebuild https://example.com with rew"')
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- look
+
+def add(args):
+    w = words(args)
+    if not w:
+        print('usage: rew add <url> [--note "pages, hovers or scenes that must match"]')
+        return 1
+    note = opt(args, "--note")
+    return sh(sys.executable, STUDY / "intake.py", w[0], *(["--note", note] if note else []), "--no-run").returncode
+
+
+def show(args):
+    slug = words(args)[0]
+    card = read(CARDS / f"{slug}.json", {})
+    if not card:
+        print(f"no card for {slug} — rew add <url> first")
+        return 1
+    tech = card.get("tech", {})
+    print(f"{card.get('name', slug)}  {card.get('url')}")
+    print(f"kind {card.get('kind') or '?'} · stack {', '.join([*tech.get('stack', []), *tech.get('libs', [])]) or '?'}")
+    if card.get("auto"):
+        print("card is auto — fill name, kind, layout, motion.items, signatures from the sheets (teardowns/README.md)")
+    lay = {k: v for k, v in (card.get("layout") or {}).items() if isinstance(v, str)}
+    if lay:
+        print("layout: " + " · ".join(f"{k}={v}" for k, v in lay.items()))
+    for it in (card.get("motion") or {}).get("items", []):
+        print(f"  - [{it.get('trigger')}] {it.get('what')}")
+    for g in card.get("signatures", []):
+        print(f"scene: {g.get('name')} — {g.get('desc')}")
+    if card.get("note"):
+        print(f"must match: {card['note']}")
+    td = STUDY / "teardown" / slug
+    if (td / "measure.json").exists():
+        print(f"measured: {td / 'measure.json'}")
+    for f in sorted(td.glob("*.jpg")):
+        print(f"image: {f}")
+    arch = STUDY / "archive" / slug
+    if (arch / "first.jpg").exists():
+        print(f"image: {arch / 'first.jpg'} (first screen)")
+    for pg in (read(arch / "pages.json", {}) or {}).get("pages", []):
+        print(f"page: {pg['n']}. {pg.get('type')} — {pg.get('title') or pg.get('text') or ''} · {pg['url']}")
+        print(f"image: {arch / 'pages' / (str(pg['n']) + '.jpg')} (sub-page {pg['n']})")
+    print(f"original code: rew pull {slug}")
+    return 0
+
+
+def unpack_har(zp, out):
+    files = []
+    with zipfile.ZipFile(zp) as z:
+        names = set(z.namelist())
+        har = json.loads(z.read(next(n for n in names if n.endswith(".har"))))
+        for e in har["log"]["entries"]:
+            body = ((e.get("response") or {}).get("content") or {}).get("_file")
+            if not body or body not in names:
+                continue
+            u = urlsplit(e["request"]["url"])
+            p = unquote(u.path) or "/"
+            if p.endswith("/"):
+                p += "index.html"
+            if u.query:
+                p += "__" + hashlib.sha1(("?" + u.query).encode()).hexdigest()[:8] + Path(p).suffix
+            while ".." in p:
+                p = p.replace("..", ".")
+            dest = out / u.netloc / p.lstrip("/")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(z.read(body))
+            files.append({"path": str(dest.relative_to(out)), "type": e["response"]["content"].get("mimeType", ""), "bytes": dest.stat().st_size})
+    return files
+
+
+def pull(args):
+    slug = words(args)[0]
+    card = read(CARDS / f"{slug}.json", {})
+    out = Path(opt(args, "--dir", ".")).resolve() / slug
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    (out / "card.json").write_text(json.dumps(card, ensure_ascii=False, indent=1))
+    arch = STUDY / "archive" / slug
+    for d in (STUDY / "teardown" / slug, arch):
+        for f in d.glob("*") if d.exists() else []:
+            if f.suffix in (".jpg", ".html"):
+                shutil.copy(f, out / f.name)
+    files = []
+    for z in ("desktop.har.zip", "pages.har.zip"):
+        if (arch / z).exists():
+            seen = {f["path"] for f in files}
+            files += [f for f in unpack_har(arch / z, out / "src") if f["path"] not in seen]
+    pages = (read(arch / "pages.json", {}) or {}).get("pages", [])
+    if pages:
+        shutil.copy(arch / "pages.json", out / "pages.json")
+        for pg in pages:
+            f = arch / "pages" / f"{pg['n']}.jpg"
+            if f.exists():
+                shutil.copy(f, out / f"page-{pg['n']}.jpg")
+
+    def pick(word):
+        return sorted((f for f in files if word in f["type"] or word in f["path"]), key=lambda f: -f["bytes"])
+
+    line = lambda f: f"- `src/{f['path']}` ({f['bytes'] // 1024}KB)"
+    (out / "INDEX.md").write_text("\n".join([
+        f"# {card.get('name', slug)} — {card.get('url', '')}",
+        "",
+        f"Unpacked from the archive ({len(files)} files). This is someone else's code: read it for structure and numbers, then write your own.",
+        "Card: `card.json`. Scroll contact sheets: `sheet-1440.jpg`, `sheet-390.jpg`. First screen: `first.jpg`. Rendered DOM: `dom.html`.",
+        "",
+        f"Sub-pages ({len(pages)}): `pages.json`, one contact sheet each as `page-<n>.jpg`" if pages else "No sub-pages were recorded.",
+        *[f"- {pg['n']}. {pg.get('type')} — {pg.get('title') or pg.get('text') or ''} · {pg['url']}" for pg in pages],
+        "", "## Documents", *map(line, pick("html")[:12]),
+        "## Styles (largest first)", *map(line, pick("css")[:12]),
+        "## Scripts (largest first — grep for ease, duration, start, scrub, cubic-bezier)", *map(line, pick("javascript")[:15]),
+        "## Fonts", *map(line, [f for f in files if "font" in f["type"] or "woff" in f["path"]][:10]),
+        f"## Images and video: {len([f for f in files if 'image' in f['type'] or 'video' in f['type']])}",
+    ]) + "\n")
+    print(f"→ {out} (read INDEX.md first)")
+    return 0
+
+
+def replay(args):
+    return sh("node", STUDY / "replay.cjs", *args).returncode
+
+
+# ---------------------------------------------------------------- build
+
+HEAD = ("지휘가 맡긴 곳: {slugs}. library/<slug> 는 rew 가 이미 만들어 두었으니 아래 「잡기」는 건너뛰고 이 곳들만 한다.\n"
+        "끝 조건은 `rew check <slug>` 가 통과로 끝나는 것이다 — library-lint(옷)·새 부품 lint·fx-check, "
+        "motion-probe --gate <slug> --full(먼저 `node tools/motion-probe.cjs --site <slug>` 로 페이지마다 폰 390·태블릿 834·데스크톱 1440 을 원본·사본 다 잰다), "
+        "cursor-sweep --gate <slug>. 걸린 줄을 고치고 다시 돌린다. 원본이 사라졌으면(주차·404) teardowns/cards/<slug>.json 을 status unreachable + reason 으로 바꾸고 끝낸다.")
+FIX = "게이트 걸림 — 아래를 고치고 `rew check {slug}` 가 통과할 때까지 다시 돌려라. 다른 곳은 잡지 마.\n\n"
+
+
+def compose(slugs):
+    q = read(ROOT / "teardowns/queue.json", []) or []
+    head = HEAD.format(slugs=", ".join(slugs))
+    notes = [f"- {e['slug']}: {e['note']}" for e in q if e["slug"] in slugs and e.get("note")]
+    if notes:
+        head += "\n요구(꼭 맞출 페이지·호버·장면 — 이것부터 맞춘다):\n" + "\n".join(notes)
+    return f"{head}\n\n{(STUDY / 'library-brief.md').read_text()}"
+
+
+def brief(args):
+    slugs = words(args)
+    if not slugs:
+        print("usage: rew brief <slug>...")
+        return 1
+    print(compose(slugs))
+    return 0
+
+
+def gate_lines(slug):
+    return conductor().gate({"slugs": [slug], "full": True, "kind": "new", "fx": {}})
+
+
+def check(args):
+    slug = words(args)[0]
+    if "--measure" in args:
+        card = read(CARDS / f"{slug}.json", {})
+        sh("node", "tools/motion-probe.cjs", "--site", slug)
+        if card.get("url") and (LIB / slug / "index.html").exists():
+            sh("sh", "tools/browser-slot.sh", "node", "tools/cursor-sweep.cjs", card["url"], "--to", f"{slug}/index")
+            sh("sh", "tools/browser-slot.sh", "node", "tools/cursor-sweep.cjs", f"library/{slug}/index.html", "--to", f"{slug}/index")
+            sh("node", "tools/cursor-sweep.cjs", "--compare", f"{slug}/index", "--no-image")
+    bad = gate_lines(slug)
+    if bad:
+        print("\n\n".join(bad))
+        print(f"\n{slug}: {len(bad)} gate(s) blocking")
+        return 1
+    print(f"{slug}: all gates pass")
+    return 0
+
+
+def agent_turn(kind, prompt, session, model, logf):
+    if kind == "codex":
+        cmd = ["codex", "exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "-C", str(ROOT)]
+        cmd += ["-m", model] if model else []
+        cmd += ["resume", session, prompt] if session else [prompt]
+    else:
+        cmd = ["claude", "-p", prompt, "--dangerously-skip-permissions", "--output-format", "json"]
+        cmd += ["--model", model] if model else []
+        cmd += ["--resume", session] if session else []
+    with open(logf, "a") as log:
+        log.write(f"\n=== {time.strftime('%m-%d %H:%M')} {kind} turn\n")
+        r = subprocess.run(cmd, cwd=ROOT, env=env(), capture_output=True, text=True)
+        log.write(r.stdout[-20000:] + r.stderr[-4000:])
+    if kind == "codex":
+        for line in r.stdout.splitlines():
+            if '"thread_id"' in line:
+                session = json.loads(line).get("thread_id") or session
+                break
+    else:
+        session = (read_json(r.stdout) or {}).get("session_id") or session
+    return session
+
+
+def read_json(text):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def build(args):
+    slug = words(args)[0]
+    kind, model, rounds = opt(args, "--agent", "claude"), opt(args, "--model"), int(opt(args, "--rounds", "3"))
+    if not shutil.which(kind):
+        print(f"{kind} is not on PATH")
+        return 1
+    if not (STUDY / "archive" / slug / "pages.json").exists():
+        print(f"{slug} has no archive — rew add <url> first")
+        return 1
+    (LIB / slug).mkdir(parents=True, exist_ok=True)
+    logs = STUDY / "rew-build"
+    logs.mkdir(exist_ok=True)
+    logf = logs / f"{slug}.log"
+    t0 = time.time()
+    print(f"{slug}: {kind} is building (log {logf})", flush=True)
+    session = agent_turn(kind, compose([slug]), None, model, logf)
+    for n in range(rounds + 1):
+        bad = gate_lines(slug)
+        if not bad:
+            print(f"{slug}: all gates pass · {round((time.time() - t0) / 60)} min", flush=True)
+            return 0
+        if n == rounds:
+            break
+        print(f"{slug}: {len(bad)} gate(s) blocking — fix round {n + 1}/{rounds}", flush=True)
+        session = agent_turn(kind, FIX.format(slug=slug) + "\n\n".join(bad), session, model, logf)
+    print(f"{slug}: still blocking after {rounds} rounds — rew check {slug}", flush=True)
+    return 1
+
+
+def run_all(args):
+    n, kind = int(opt(args, "--agents", "2")), opt(args, "--agent", "claude")
+    model = opt(args, "--model")
+    lr = conductor()
+    q, _ = lr.queue()
+    todo = [*lr.todo(q)["priority"], *lr.todo(q)["new"]]
+    if not todo:
+        print("nothing queued — rew add <url> or rew grow")
+        return 0
+    print(f"{len(todo)} site(s) queued, {n} agent(s) at a time")
+    me = str(ROOT / "bin" / "rew")
+    running, failed = {}, []
+    while todo or running:
+        while todo and len(running) < n:
+            s = todo.pop(0)
+            running[s] = subprocess.Popen([sys.executable, me, "build", s, "--agent", kind, *(["--model", model] if model else [])], cwd=ROOT, env=env())
+        time.sleep(10)
+        for s, p in list(running.items()):
+            if p.poll() is not None:
+                del running[s]
+                if p.returncode:
+                    failed.append(s)
+    print(f"done · {len(failed)} still blocking: {', '.join(failed)}" if failed else "done · every site passed")
+    return 1 if failed else 0
+
+
+# ---------------------------------------------------------------- misc
+
+def grow(args):
+    return sh(sys.executable, STUDY / "grow.py", "--batch", opt(args, "--batch", "11"),
+              *(["--sources", opt(args, "--sources")] if opt(args, "--sources") else []), "--no-run").returncode
+
+
+def listing(args):
+    built = sorted(p.parent.name for p in LIB.glob("*/meta.json"))
+    q = read(ROOT / "teardowns/queue.json", []) or []
+    waiting = [e["slug"] for e in q if e["slug"] not in built and (STUDY / "archive" / e["slug"] / "pages.json").exists()
+               and (read(CARDS / f"{e['slug']}.json", {}) or {}).get("status") == "ok"]
+    print(f"built {len(built)} · queued {len(waiting)}")
+    for s in waiting[:30]:
+        print(f"  queued  {s}")
+    return 0
+
+
+COMMANDS = {"setup": setup, "add": add, "show": show, "pull": pull, "replay": replay, "brief": brief, "check": check,
+            "build": build, "run": run_all, "grow": grow, "list": listing, "where": lambda a: print(ROOT) or 0}
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] not in COMMANDS:
+        print(__doc__.strip())
+        return 0 if not a else 1
+    os.chdir(ROOT)
+    if a[0] in ("show", "pull", "check", "build") and not words(a[1:]):
+        print(f"usage: rew {a[0]} <slug>")
+        return 1
+    return COMMANDS[a[0]](a[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,12 @@
+{
+  "name": "rew",
+  "interface": { "displayName": "rew" },
+  "plugins": [
+    {
+      "name": "rew",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

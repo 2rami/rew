@@ -1,0 +1,10 @@
+{
+  "name": "rew",
+  "version": "0.1.0",
+  "description": "Reverse-engineer any website: rebuild its layout and motion as plain code and gate the rebuild against the original at three screen widths.",
+  "author": { "name": "2rami" },
+  "homepage": "https://github.com/2rami/rew",
+  "repository": "https://github.com/2rami/rew",
+  "license": "MIT",
+  "keywords": ["web", "reverse-engineering", "motion", "gsap", "scroll-animation", "playwright", "agents"]
+}
